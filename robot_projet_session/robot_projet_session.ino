@@ -68,6 +68,26 @@ const int VITESSE_RECHERCHE = 60;
 //variables mission
 unsigned long debutChrono = 0;
 bool chronoActif = false;
+bool colisRecupere = false;
+int nbEmbranchements = 0;  // nombre de T déjà rencontrés (le x de l'énoncé)
+
+//variables checkpoints (A = 1, B = 2, C = 3, D = 4, E = 5, F = 6)
+const int CHECKPOINT_A = 1;
+const int CHECKPOINT_B = 2;
+
+//variables premier virage
+const float ANGLE_PREMIER_VIRAGE = -90.0;  // négatif = gauche (étape 4 de l'énoncé)
+
+//variables approche colis
+const float DISTANCE_DETECTION_BOITE = 50.0;
+const float DISTANCE_COLIS = 20.0;
+const float COMPENSATION_APPROCHE = 0.0;  // cm d'élan à compenser pour s'arrêter à 20 cm, à régler par test
+const int VITESSE_APPROCHE = 60;
+const unsigned long DUREE_MAX_APPROCHE = 6000;
+const unsigned long DELAI_CONFIRMATION_OBJET = 300;
+
+//variables attentif
+const float DISTANCE_SIGNALISATION = 50.0;
 
 //variables demarrage (6 s : arc-en-ciel 3 s, puis rouge, jaune, vert 1 s chacun)
 const unsigned long DUREE_ARC_EN_CIEL = 3000;
@@ -158,6 +178,18 @@ enum EtapeDemarrage {
   DEMARRAGE_VERT
 };
 
+enum TypeVirage {
+  VIRAGE_PREMIER,
+  VIRAGE_EMBRANCHEMENT
+};
+
+TypeVirage typeVirage = VIRAGE_PREMIER;
+
+enum EtapeVirage {
+  PIVOT_PREMIER_VIRAGE,
+  VERIFIER_LIGNE
+};
+
 void setup() {
   // put your setup code here, to run once:
   attachInterrupt(Encoder_1.getIntNum(), isr_process_encoder1, RISING);
@@ -211,7 +243,7 @@ void loop() {
     envoyerTelemetrie(false, true, AUCUN_CHECKPOINT);
   }
 
-  if (etat != SUIVRE_LIGNE) {
+  if (!suitLaLigne()) {
     Encoder_1.loop();
     Encoder_2.loop();
     gyro.update();
@@ -436,14 +468,16 @@ void gererDemiTour() {
     premiereFois = true;
   }
 }
-//suivre la ligne
+//suivre la ligne (sert aussi à l'état ATTENTIF, voir gererAttentif)
 void gererSuivreLigne() {
   static bool premiereFois = true;
   static bool finDetectable = false;  ///empêche le robot de déclarer une fin de ligne tant qu’il n’a pas d’abord retrouvé la ligne
   static bool ligneDisparue = false;
   static bool barreEnCours = false;
+  static bool objetEnCours = false;
   static unsigned long tempsDisparition = 0;
   static unsigned long tempsDebutBarre = 0;
+  static unsigned long tempsDebutObjet = 0;
   static float derniereCorrection = 0;
 
   //ENTRÉE
@@ -455,6 +489,7 @@ void gererSuivreLigne() {
     finDetectable = false;
     ligneDisparue = false;
     barreEnCours = false;
+    objetEnCours = false;
     derniereCorrection = 0;
   }
 
@@ -489,6 +524,18 @@ void gererSuivreLigne() {
     tempsDisparition = currentTime;
   }
 
+  //objet devant : la boîte (avant d'avoir le colis) ou la signalisation d'un T (après)
+  float distanceObjet = colisRecupere ? DISTANCE_SIGNALISATION : DISTANCE_DETECTION_BOITE;
+  bool objetProche = (distanceActuelle <= distanceObjet);
+
+  if (!objetProche) {
+    objetEnCours = false;
+  } else if (!objetEnCours) {
+    objetEnCours = true;
+    tempsDebutObjet = currentTime;
+  }
+  bool objetConfirme = objetEnCours && (currentTime - tempsDebutObjet >= DELAI_CONFIRMATION_OBJET);
+
   int vitesseDroite = constrain(-VITESSE_LIGNE + derniereCorrection, -255, 255);
   int vitesseGauche = constrain(VITESSE_LIGNE + derniereCorrection, -255, 255);
 
@@ -497,6 +544,7 @@ void gererSuivreLigne() {
 
   //TRANSITION
   bool finDeLigne = finDetectable && (barreConfirmee || (ligneDisparue && (currentTime - tempsDisparition >= DELAI_FIN_LIGNE)));
+  bool objetSignale = objetConfirme && (etat == SUIVRE_LIGNE);
   bool arret = (commande == "stop");
 
   if (arret) {
@@ -513,6 +561,14 @@ void gererSuivreLigne() {
       etat = DEMI_TOUR;
     }
     premiereFois = true;
+  } else if (objetSignale && !colisRecupere) {
+    Serial.println("Boîte détectée");
+    Encoder_1.setTarPWM(0);
+    Encoder_2.setTarPWM(0);
+    etat = APPROCHE_COLIS;
+    premiereFois = true;
+  } else if (objetSignale && colisRecupere) {
+    etat = ATTENTIF;  // premiereFois reste à false : on continue le suivi de ligne sans le réinitialiser
   }
 }
 
@@ -633,21 +689,40 @@ void gererRechercheLigne() {
     Encoder_1.setTarPWM(0);
     Encoder_2.setTarPWM(0);
     Serial.println("Ligne trouvée");
-    etat = ATTENTE;
+    typeVirage = VIRAGE_PREMIER;
+    etat = VIRAGE;
     premiereFois = true;
   }
 }
 
 void gererVirage() {
   static bool premiereFois = true;
-  static int x = 0;  // nombre de T déjà rencontrés
+  static EtapeVirage etape = VERIFIER_LIGNE;
 
   //ENTRÉE
   if (premiereFois) {
     premiereFois = false;
     Serial.println("Etat : VIRAGE");
-    envoyerTelemetrie(false, false, CHECKPOINT_C + x);
-    x++;
+    if (typeVirage == VIRAGE_EMBRANCHEMENT) {
+      int cp = CHECKPOINT_C + nbEmbranchements;
+      nbEmbranchements++;
+      envoyerTelemetrie(false, false, cp);
+      etape = VERIFIER_LIGNE;  // VERIFICATION a déjà tourné le robot vers le côté libre
+    } else {
+      etape = PIVOT_PREMIER_VIRAGE;
+    }
+  }
+
+  //ACTION
+  bool virageTermine = false;
+
+  switch (etape) {
+    case PIVOT_PREMIER_VIRAGE:
+      if (pivoter(ANGLE_PREMIER_VIRAGE)) etape = VERIFIER_LIGNE;
+      break;
+    case VERIFIER_LIGNE:
+      virageTermine = true;
+      break;
   }
 
   //TRANSITION
@@ -655,16 +730,59 @@ void gererVirage() {
 
   if (arret) {
     arreterMission();
-  } else {
+    premiereFois = true;
+  } else if (virageTermine) {
     etat = SUIVRE_LIGNE;
+    premiereFois = true;
   }
-  premiereFois = true;
 }
 
 void gererApprocheColis() {
+  static bool premiereFois = true;
+  static unsigned long debutApproche = 0;
+
+  //ENTRÉE
+  if (premiereFois) {
+    premiereFois = false;
+    debutApproche = currentTime;
+    Serial.println("Etat : APPROCHE_COLIS");
+    envoyerTelemetrie(false, false, CHECKPOINT_A);
+    Encoder_1.setTarPWM(-VITESSE_APPROCHE);
+    Encoder_2.setTarPWM(VITESSE_APPROCHE);
+  }
+
+  //TRANSITION
+  bool arrive = (distanceActuelle <= DISTANCE_COLIS + COMPENSATION_APPROCHE);
+  bool delaiDepasse = (currentTime - debutApproche >= DUREE_MAX_APPROCHE);
+  bool arret = (commande == "stop");
+
+  if (arret) {
+    arreterMission();
+    premiereFois = true;
+  } else if (arrive || delaiDepasse) {
+    Encoder_1.setTarPWM(0);
+    Encoder_2.setTarPWM(0);
+    if (!arrive) Serial.println("Approche : délai dépassé");
+    colisRecupere = true;
+    envoyerTelemetrie(false, false, CHECKPOINT_B);
+    etat = DEMI_TOUR;
+    premiereFois = true;
+  }
 }
 
 void gererAttentif() {
+  static bool premiereFois = true;
+
+  //ENTRÉE
+  if (premiereFois) {
+    premiereFois = false;
+    Serial.println("Etat : ATTENTIF");
+  }
+
+  //ACTION et TRANSITION : même suivi de ligne que SUIVRE_LIGNE (voir gererSuivreLigne)
+  gererSuivreLigne();
+
+  if (etat != ATTENTIF) premiereFois = true;
 }
 
 void gererVerification() {
@@ -725,6 +843,7 @@ void gererVerification() {
     arreterMission();
     premiereFois = true;
   } else if (prochainEtat != VERIFICATION) {
+    if (prochainEtat == VIRAGE) typeVirage = VIRAGE_EMBRANCHEMENT;
     etat = prochainEtat;
     premiereFois = true;
   }
@@ -885,7 +1004,7 @@ void envoyerTelemetrie(bool periodique, bool avecEtat, int cp) {
   }
 
   if (periodique) {
-    if (etat == SUIVRE_LIGNE) gyro.update();
+    if (suitLaLigne()) gyro.update();
     doc["gz"] = gyro.getGyroZ();
 
     JsonObject pwm = doc.createNestedObject("pwm");
@@ -967,6 +1086,9 @@ bool pivoter(float angle) {
 
 //fonctions de la mission
 void initialiserMission() {
+  nbEmbranchements = 0;
+  colisRecupere = false;
+  typeVirage = VIRAGE_PREMIER;
   chronoActif = false;
   chronoMission = 0;
   pivotEnCours = false;
@@ -984,6 +1106,10 @@ void arreterMoteurs() {
   Encoder_2.setTarPWM(0);
   Encoder_1.setMotorPwm(0);
   Encoder_2.setMotorPwm(0);
+}
+
+bool suitLaLigne() {
+  return (etat == SUIVRE_LIGNE || etat == ATTENTIF);
 }
 
 //commande STOP : arrête les moteurs et le chronomètre, la mission est terminée
