@@ -54,6 +54,17 @@ const float DISTANCE_BLOQUE = 30.0;
 const float ANGLE_PREMIER_COTE = 90.0;  // positif = droite (numéro d'étudiant pair)
 const unsigned long DELAI_MESURE_VERIFICATION = 400;
 
+//variables virage
+const int CHECKPOINT_C = 3;
+
+//variables lecture rapide distance
+const unsigned long DELAI_MAX_ECHO = 3500;  // µs, 50 cm = 2900 µs aller-retour
+const float MICROSECONDES_PAR_CM = 58.0;
+const float DISTANCE_AUCUN_OBJET = 400.0;
+
+//variables recherche ligne
+const int VITESSE_RECHERCHE = 60;
+
 struct Capteur {
   int valeurMin = 1023;
   int valeurMax = 0;
@@ -69,9 +80,6 @@ float distanceActuelle = 0;
 //CONSTANTE VITESSE
 const int VITESSE_MIN = 50;
 int vitesseCroisiere = VITESSE_LIGNE;
-
-//variables virage
-const int CHECKPOINT_C = 3;
 
 //buzzer
 #define BUZZERPIN 45
@@ -158,9 +166,7 @@ void setup() {
 void loop() {
   // put your main code here, to run repeatedly:
   currentTime = millis();
-  if (etat != SUIVRE_LIGNE) {
-    lireDistance();
-  }
+  lireDistance();
 
   if (currentTime - dernierEnvoiTelemetrie >= DUREE_TELEMETRIE) {
     dernierEnvoiTelemetrie = currentTime;
@@ -234,7 +240,7 @@ void gererAttente() {
     commande = "";
     premiereFois = true;
   } else if (commande == "ligne" && is_calibrated) {
-    etat = SUIVRE_LIGNE;
+    etat = RECHERCHE_LIGNE;
     commande = "";
     premiereFois = true;
   } else if (commande == "ligne" && !is_calibrated) {
@@ -508,6 +514,37 @@ void gererDemarrage() {
 }
 
 void gererRechercheLigne() {
+  static bool premiereFois = true;
+
+  //ENTRÉE
+  if (premiereFois) {
+    premiereFois = false;
+    Serial.println("Etat : RECHERCHE_LIGNE");
+    Encoder_1.setTarPWM(-VITESSE_RECHERCHE);
+    Encoder_2.setTarPWM(VITESSE_RECHERCHE);
+  }
+
+  //ACTION
+  lireCapteurs();
+  normaliserValeurs();
+
+  int plusSombre = 1000;
+  for (int i = 0; i < NB_IR; i++) {
+    if (capteurs[i].valeurNormalisee < plusSombre) plusSombre = capteurs[i].valeurNormalisee;
+  }
+
+  //TRANSITION
+  bool ligneTrouvee = (plusSombre < SEUIL_LIGNE);
+  bool arret = (commande == "stop");
+
+  if (arret || ligneTrouvee) {
+    Encoder_1.setTarPWM(0);
+    Encoder_2.setTarPWM(0);
+    if (ligneTrouvee) Serial.println("Ligne trouvée");
+    etat = ATTENTE;
+    commande = "";
+    premiereFois = true;
+  }
 }
 
 void gererVirage() {
@@ -756,8 +793,24 @@ void lireDistance() {
 
   if (currentTime - lastTime >= rate) {
     lastTime = currentTime;
-    distanceActuelle = capteurDistance.distanceCm();
+    distanceActuelle = mesurerDistanceRapide();
   }
+}
+
+float mesurerDistanceRapide() {
+  int broche = capteurDistance.pin2();
+
+  pinMode(broche, OUTPUT);
+  digitalWrite(broche, LOW);
+  delayMicroseconds(2);
+  digitalWrite(broche, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(broche, LOW);
+  pinMode(broche, INPUT);
+
+  unsigned long duree = pulseIn(broche, HIGH, DELAI_MAX_ECHO);
+  if (duree == 0) return DISTANCE_AUCUN_OBJET;
+  return duree / MICROSECONDES_PAR_CM;
 }
 
 bool pivoter(float angle) {
