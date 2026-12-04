@@ -65,6 +65,29 @@ const float DISTANCE_AUCUN_OBJET = 400.0;
 //variables recherche ligne
 const int VITESSE_RECHERCHE = 60;
 
+//variables mission
+unsigned long debutChrono = 0;
+bool chronoActif = false;
+
+//variables demarrage (6 s : arc-en-ciel 3 s, puis rouge, jaune, vert 1 s chacun)
+const unsigned long DUREE_ARC_EN_CIEL = 3000;
+const unsigned long DUREE_COULEUR = 1000;
+const unsigned long FIN_ROUGE = DUREE_ARC_EN_CIEL + DUREE_COULEUR;
+const unsigned long FIN_JAUNE = FIN_ROUGE + DUREE_COULEUR;
+const unsigned long FIN_VERT = FIN_JAUNE + DUREE_COULEUR;
+
+//variables anneau de DEL
+const unsigned long DELAI_ANIMATION = 50;
+const int PAS_ARC_EN_CIEL = 8;
+const int LUMINOSITE_ARC_EN_CIEL = 100;
+const int TAILLE_ROUE = 256;  // nombre de couleurs sur la roue (0 à 255)
+const int TIERS_ROUE = 85;    // la roue est coupée en 3 tiers
+const int PAS_COULEUR = 3;    // 85 x 3 = 255
+
+const int COULEUR_ROUGE[3] = { 255, 0, 0 };
+const int COULEUR_JAUNE[3] = { 255, 180, 0 };
+const int COULEUR_VERT[3] = { 0, 255, 0 };
+
 struct Capteur {
   int valeurMin = 1023;
   int valeurMax = 0;
@@ -128,6 +151,13 @@ enum EtapeVerification {
   MESURE_SECOND_COTE
 };
 
+enum EtapeDemarrage {
+  DEMARRAGE_ARC_EN_CIEL,
+  DEMARRAGE_ROUGE,
+  DEMARRAGE_JAUNE,
+  DEMARRAGE_VERT
+};
+
 void setup() {
   // put your setup code here, to run once:
   attachInterrupt(Encoder_1.getIntNum(), isr_process_encoder1, RISING);
@@ -166,6 +196,9 @@ void setup() {
 void loop() {
   // put your main code here, to run repeatedly:
   currentTime = millis();
+  if (chronoActif) {
+    chronoMission = currentTime - debutChrono;
+  }
   lireDistance();
 
   if (currentTime - dernierEnvoiTelemetrie >= DUREE_TELEMETRIE) {
@@ -239,13 +272,16 @@ void gererAttente() {
     etat = CALIB;
     commande = "";
     premiereFois = true;
-  } else if (commande == "ligne" && is_calibrated) {
-    etat = RECHERCHE_LIGNE;
+  } else if (commande == "go" && is_calibrated) {
+    initialiserMission();
+    etat = DEMARRAGE;
     commande = "";
     premiereFois = true;
-  } else if (commande == "ligne" && !is_calibrated) {
-    Serial.println("Calibration requise : envoyer cal");
+  } else if (commande == "go" && !is_calibrated) {
+    Serial.println("Calibration requise : envoyer C");
     commande = "";
+  } else if (commande == "stop") {
+    commande = "";  // pas de mission à arrêter
   }
 }
 
@@ -393,8 +429,7 @@ void gererDemiTour() {
     Encoder_1.setMotorPwm(0);
     Encoder_2.setMotorPwm(0);
     if (arret) {
-      etat = ATTENTE;
-      commande = "";
+      arreterMission();
     } else {
       etat = SUIVRE_LIGNE;
     }
@@ -465,12 +500,7 @@ void gererSuivreLigne() {
   bool arret = (commande == "stop");
 
   if (arret) {
-    Encoder_1.setTarPWM(0);
-    Encoder_2.setTarPWM(0);
-    Encoder_1.setMotorPwm(0);
-    Encoder_2.setMotorPwm(0);
-    etat = ATTENTE;
-    commande = "";
+    arreterMission();
     premiereFois = true;
   } else if (finDeLigne) {
     Encoder_1.setTarPWM(0);
@@ -511,6 +541,65 @@ float differenceAngle(float angleActuel, float angleReference) {
 }
 //fonction pour gestion d'etat du projet
 void gererDemarrage() {
+  static bool premiereFois = true;
+  static EtapeDemarrage etape = DEMARRAGE_ARC_EN_CIEL;
+  static unsigned long debutDemarrage = 0;
+
+  //ENTRÉE
+  if (premiereFois) {
+    premiereFois = false;
+    etape = DEMARRAGE_ARC_EN_CIEL;
+    debutDemarrage = currentTime;
+    Serial.println("Etat : DEMARRAGE");
+  }
+
+  //ACTION
+  unsigned long ecoule = currentTime - debutDemarrage;
+  Etat prochainEtat = DEMARRAGE;
+
+  switch (etape) {
+    case DEMARRAGE_ARC_EN_CIEL:
+      animerArcEnCiel();
+      if (ecoule >= DUREE_ARC_EN_CIEL) {
+        colorerAnneau(COULEUR_ROUGE);
+        Serial.println("3");
+        etape = DEMARRAGE_ROUGE;
+      }
+      break;
+    case DEMARRAGE_ROUGE:
+      if (ecoule >= FIN_ROUGE) {
+        colorerAnneau(COULEUR_JAUNE);
+        Serial.println("2");
+        etape = DEMARRAGE_JAUNE;
+      }
+      break;
+    case DEMARRAGE_JAUNE:
+      if (ecoule >= FIN_JAUNE) {
+        colorerAnneau(COULEUR_VERT);
+        Serial.println("1");
+        etape = DEMARRAGE_VERT;
+      }
+      break;
+    case DEMARRAGE_VERT:
+      if (ecoule >= FIN_VERT) {
+        effacerAnneau();
+        Serial.println("GO!");
+        demarrerChrono();
+        prochainEtat = RECHERCHE_LIGNE;
+      }
+      break;
+  }
+
+  //TRANSITION
+  bool arret = (commande == "stop");
+
+  if (arret) {
+    arreterMission();
+    premiereFois = true;
+  } else if (prochainEtat != DEMARRAGE) {
+    etat = prochainEtat;
+    premiereFois = true;
+  }
 }
 
 void gererRechercheLigne() {
@@ -537,12 +626,14 @@ void gererRechercheLigne() {
   bool ligneTrouvee = (plusSombre < SEUIL_LIGNE);
   bool arret = (commande == "stop");
 
-  if (arret || ligneTrouvee) {
+  if (arret) {
+    arreterMission();
+    premiereFois = true;
+  } else if (ligneTrouvee) {
     Encoder_1.setTarPWM(0);
     Encoder_2.setTarPWM(0);
-    if (ligneTrouvee) Serial.println("Ligne trouvée");
+    Serial.println("Ligne trouvée");
     etat = ATTENTE;
-    commande = "";
     premiereFois = true;
   }
 }
@@ -563,8 +654,7 @@ void gererVirage() {
   bool arret = (commande == "stop");
 
   if (arret) {
-    etat = ATTENTE;
-    commande = "";
+    arreterMission();
   } else {
     etat = SUIVRE_LIGNE;
   }
@@ -632,11 +722,7 @@ void gererVerification() {
   bool arret = (commande == "stop");
 
   if (arret) {
-    Encoder_1.setTarPWM(0);
-    Encoder_2.setTarPWM(0);
-    pivotEnCours = false;
-    etat = ATTENTE;
-    commande = "";
+    arreterMission();
     premiereFois = true;
   } else if (prochainEtat != VERIFICATION) {
     etat = prochainEtat;
@@ -646,8 +732,7 @@ void gererVerification() {
 
 void gererStationnement() {
   if (commande == "stop") {
-    etat = ATTENTE;
-    commande = "";
+    arreterMission();
   }
 }
 
@@ -655,6 +740,36 @@ void gererManuel() {
 }
 
 void gererTermine() {
+  static bool premiereFois = true;
+
+  //ENTRÉE
+  if (premiereFois) {
+    premiereFois = false;
+    Serial.println("Etat : TERMINE");
+    arreterMoteurs();
+    chronoActif = false;
+  }
+
+  //ACTION
+  animerArcEnCiel();
+
+  //TRANSITION (mêmes commandes que dans l'état ATTENTE)
+  if (commande == "cal") {
+    effacerAnneau();
+    etat = CALIB;
+    commande = "";
+    premiereFois = true;
+  } else if (commande == "go" && is_calibrated) {
+    initialiserMission();
+    etat = DEMARRAGE;
+    commande = "";
+    premiereFois = true;
+  } else if (commande == "go" && !is_calibrated) {
+    Serial.println("Calibration requise : envoyer C");
+    commande = "";
+  } else if (commande == "stop") {
+    commande = "";
+  }
 }
 
 //commandes
@@ -687,7 +802,7 @@ void commandeCalibration() {
 }
 
 void commandeGo() {
-  commande = "ligne";
+  commande = "go";
 }
 
 void commandeStop() {
@@ -741,7 +856,7 @@ void traiterCommande(String ligne) {
     commandeStop();
   } else if (nbChamps == 1 && nom == "MAN") {
     commandeManuel();
-  } else if (nbChamps == 1 && (nom == "cal" || nom == "ligne" || nom == "stop")) {
+  } else if (nbChamps == 1 && (nom == "cal" || nom == "go" || nom == "stop")) {
     commande = nom;
   } else {
     reconnue = false;
@@ -848,4 +963,76 @@ bool pivoter(float angle) {
     return true;
   }
   return false;
+}
+
+//fonctions de la mission
+void initialiserMission() {
+  chronoActif = false;
+  chronoMission = 0;
+  pivotEnCours = false;
+  effacerAnneau();
+}
+
+void demarrerChrono() {
+  debutChrono = currentTime;
+  chronoMission = 0;
+  chronoActif = true;
+}
+
+void arreterMoteurs() {
+  Encoder_1.setTarPWM(0);
+  Encoder_2.setTarPWM(0);
+  Encoder_1.setMotorPwm(0);
+  Encoder_2.setMotorPwm(0);
+}
+
+//commande STOP : arrête les moteurs et le chronomètre, la mission est terminée
+void arreterMission() {
+  arreterMoteurs();
+  pivotEnCours = false;
+  chronoActif = false;
+  commande = "";
+  etat = TERMINE;
+}
+
+void effacerAnneau() {
+  commandeLumiereAnneau(0, 0, 0);
+}
+
+void colorerAnneau(const int couleur[3]) {
+  commandeLumiereAnneau(couleur[0], couleur[1], couleur[2]);
+}
+
+//animation arc-en-ciel sur tout l'anneau, sans attente (une image toutes les DELAI_ANIMATION ms)
+void animerArcEnCiel() {
+  static unsigned long dernierAffichage = 0;
+  static int decalage = 0;
+
+  if (currentTime - dernierAffichage < DELAI_ANIMATION) return;
+  dernierAffichage = currentTime;
+
+  for (int k = 0; k < LEDNUM; k++) {
+    int position = (decalage + k * TAILLE_ROUE / LEDNUM) % TAILLE_ROUE;
+    int r, g, b;
+
+    if (position < TIERS_ROUE) {
+      r = 255 - position * PAS_COULEUR;
+      g = position * PAS_COULEUR;
+      b = 0;
+    } else if (position < 2 * TIERS_ROUE) {
+      position -= TIERS_ROUE;
+      r = 0;
+      g = 255 - position * PAS_COULEUR;
+      b = position * PAS_COULEUR;
+    } else {
+      position -= 2 * TIERS_ROUE;
+      r = position * PAS_COULEUR;
+      g = 0;
+      b = 255 - position * PAS_COULEUR;
+    }
+
+    led.setColor(k + 1, map(r, 0, 255, 0, LUMINOSITE_ARC_EN_CIEL), map(g, 0, 255, 0, LUMINOSITE_ARC_EN_CIEL), map(b, 0, 255, 0, LUMINOSITE_ARC_EN_CIEL));
+  }
+  led.show();
+  decalage = (decalage + PAS_ARC_EN_CIEL) % TAILLE_ROUE;
 }
