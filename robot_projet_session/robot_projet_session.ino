@@ -103,10 +103,16 @@ const int LUMINOSITE_ARC_EN_CIEL = 100;
 const int TAILLE_ROUE = 256;  // nombre de couleurs sur la roue (0 à 255)
 const int TIERS_ROUE = 85;    // la roue est coupée en 3 tiers
 const int PAS_COULEUR = 3;    // 85 x 3 = 255
+const int NB_DEL_SECTION = LEDNUM / 2;
+const int DEL_AVANT_DEBUT = 1;  // vérifié sur le robot : les DEL 1 à 6 sont devant (côté capteur à ultrasons)
+const int DEL_ARRIERE_DEBUT = DEL_AVANT_DEBUT + NB_DEL_SECTION;
+// numéro d'étudiant 2414842 : avant-dernier chiffre pair, devant = avancement, derrière = colis
 
 const int COULEUR_ROUGE[3] = { 255, 0, 0 };
 const int COULEUR_JAUNE[3] = { 255, 180, 0 };
 const int COULEUR_VERT[3] = { 0, 255, 0 };
+const int COULEUR_ORANGE[3] = { 255, 60, 0 };
+const int COULEUR_VIOLET[3] = { 50, 0, 50 };
 
 struct Capteur {
   int valeurMin = 1023;
@@ -707,6 +713,7 @@ void gererVirage() {
       int cp = CHECKPOINT_C + nbEmbranchements;
       nbEmbranchements++;
       envoyerTelemetrie(false, false, cp);
+      afficherProgression(cp);
       etape = VERIFIER_LIGNE;  // VERIFICATION a déjà tourné le robot vers le côté libre
     } else {
       etape = PIVOT_PREMIER_VIRAGE;
@@ -747,6 +754,7 @@ void gererApprocheColis() {
     debutApproche = currentTime;
     Serial.println("Etat : APPROCHE_COLIS");
     envoyerTelemetrie(false, false, CHECKPOINT_A);
+    afficherProgression(CHECKPOINT_A);
     Encoder_1.setTarPWM(-VITESSE_APPROCHE);
     Encoder_2.setTarPWM(VITESSE_APPROCHE);
   }
@@ -764,7 +772,9 @@ void gererApprocheColis() {
     Encoder_2.setTarPWM(0);
     if (!arrive) Serial.println("Approche : délai dépassé");
     colisRecupere = true;
+    afficherColis(COULEUR_ORANGE);
     envoyerTelemetrie(false, false, CHECKPOINT_B);
+    afficherProgression(CHECKPOINT_B);
     etat = DEMI_TOUR;
     premiereFois = true;
   }
@@ -1127,6 +1137,34 @@ void effacerAnneau() {
 
 void colorerAnneau(const int couleur[3]) {
   commandeLumiereAnneau(couleur[0], couleur[1], couleur[2]);
+}
+
+//numéro de la DEL (1 à LEDNUM) : k-ième DEL d'un secteur qui commence à la DEL debut
+int indexDel(int debut, int k) {
+  return ((debut - 1 + k) % LEDNUM) + 1;
+}
+
+//secteur avant : une DEL violette de plus à chaque checkpoint (cp DEL allumées)
+void afficherProgression(int cp) {
+  int nbAllumees = constrain(cp, 0, NB_DEL_SECTION);
+
+  for (int k = 0; k < NB_DEL_SECTION; k++) {
+    int index = indexDel(DEL_AVANT_DEBUT, k);
+    if (k < nbAllumees) {
+      led.setColor(index, COULEUR_VIOLET[0], COULEUR_VIOLET[1], COULEUR_VIOLET[2]);
+    } else {
+      led.setColor(index, 0, 0, 0);
+    }
+  }
+  led.show();
+}
+
+//secteur arrière : état du colis (orange = récupéré, vert = déposé)
+void afficherColis(const int couleur[3]) {
+  for (int k = 0; k < NB_DEL_SECTION; k++) {
+    led.setColor(indexDel(DEL_ARRIERE_DEBUT, k), couleur[0], couleur[1], couleur[2]);
+  }
+  led.show();
 }
 
 //animation arc-en-ciel sur tout l'anneau, sans attente (une image toutes les DELAI_ANIMATION ms)
