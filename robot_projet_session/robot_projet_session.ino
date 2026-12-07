@@ -74,6 +74,7 @@ int nbEmbranchements = 0;  // nombre de T déjà rencontrés (le x de l'énoncé
 //variables checkpoints (A = 1, B = 2, C = 3, D = 4, E = 5, F = 6)
 const int CHECKPOINT_A = 1;
 const int CHECKPOINT_B = 2;
+const int CHECKPOINT_F = 6;
 
 //variables premier virage
 const float ANGLE_PREMIER_VIRAGE = -90.0;  // négatif = gauche (étape 4 de l'énoncé)
@@ -88,6 +89,10 @@ const unsigned long DELAI_CONFIRMATION_OBJET = 300;
 
 //variables attentif
 const float DISTANCE_SIGNALISATION = 50.0;
+const int VITESSE_ATTENTIF = VITESSE_LIGNE;
+
+//variables mode manuel
+const float DISTANCE_ARRIVEE = 10.0;
 
 //variables demarrage (6 s : arc-en-ciel 3 s, puis rouge, jaune, vert 1 s chacun)
 const unsigned long DUREE_ARC_EN_CIEL = 3000;
@@ -132,9 +137,10 @@ int vitesseCroisiere = VITESSE_LIGNE;
 
 //buzzer
 #define BUZZERPIN 45
-MeBuzzer buzzer;
-const int FREQUENCE_KLAXON = 1000;
+const int RAPPORT_CYCLIQUE_KLAXON = 127;  // PWM à 50 % : le timer du microcontrôleur produit le son (environ 490 Hz) sans bloquer
 const unsigned long DUREE_KLAXON = 200;
+bool klaxonActif = false;
+unsigned long debutKlaxon = 0;
 
 void isr_process_encoder1(void) {
   if (digitalRead(Encoder_1.getPortB()) == 0) {
@@ -221,7 +227,7 @@ void setup() {
 
   Serial.begin(115200);
   led.setpin(LEDPIN);
-  buzzer.setpin(BUZZERPIN);
+  pinMode(BUZZERPIN, OUTPUT);
 
   if (!ss.begin()) {
     Serial.println("Erreur de connexion au LyneTracker");
@@ -238,6 +244,7 @@ void loop() {
     chronoMission = currentTime - debutChrono;
   }
   lireDistance();
+  mettreAJourKlaxon();
 
   if (currentTime - dernierEnvoiTelemetrie >= DUREE_TELEMETRIE) {
     dernierEnvoiTelemetrie = currentTime;
@@ -318,6 +325,10 @@ void gererAttente() {
   } else if (commande == "go" && !is_calibrated) {
     Serial.println("Calibration requise : envoyer C");
     commande = "";
+  } else if (commande == "man") {
+    etat = MANUEL;
+    commande = "";
+    premiereFois = true;
   } else if (commande == "stop") {
     commande = "";  // pas de mission à arrêter
   }
@@ -460,14 +471,17 @@ void gererDemiTour() {
   //TRANSITION
   bool termine = enPivot && (angleParcouru >= ANGLE_PIVOT_LIGNE);
   bool arret = (commande == "stop");
+  bool manuel = (commande == "man");
 
-  if (termine || arret) {
+  if (termine || arret || manuel) {
     Encoder_1.setTarPWM(0);
     Encoder_2.setTarPWM(0);
     Encoder_1.setMotorPwm(0);
     Encoder_2.setMotorPwm(0);
     if (arret) {
       arreterMission();
+    } else if (manuel) {
+      passerEnManuel();
     } else {
       etat = SUIVRE_LIGNE;
     }
@@ -542,8 +556,11 @@ void gererSuivreLigne() {
   }
   bool objetConfirme = objetEnCours && (currentTime - tempsDebutObjet >= DELAI_CONFIRMATION_OBJET);
 
-  int vitesseDroite = constrain(-VITESSE_LIGNE + derniereCorrection, -255, 255);
-  int vitesseGauche = constrain(VITESSE_LIGNE + derniereCorrection, -255, 255);
+  int vitesseBase = vitesseCroisiere;
+  if (etat == ATTENTIF) vitesseBase = min(vitesseCroisiere, VITESSE_ATTENTIF);
+
+  int vitesseDroite = constrain(-vitesseBase + derniereCorrection, -255, 255);
+  int vitesseGauche = constrain(vitesseBase + derniereCorrection, -255, 255);
 
   Encoder_1.setMotorPwm(vitesseDroite);
   Encoder_2.setMotorPwm(vitesseGauche);
@@ -552,9 +569,13 @@ void gererSuivreLigne() {
   bool finDeLigne = finDetectable && (barreConfirmee || (ligneDisparue && (currentTime - tempsDisparition >= DELAI_FIN_LIGNE)));
   bool objetSignale = objetConfirme && (etat == SUIVRE_LIGNE);
   bool arret = (commande == "stop");
+  bool manuel = (commande == "man");
 
   if (arret) {
     arreterMission();
+    premiereFois = true;
+  } else if (manuel) {
+    passerEnManuel();
     premiereFois = true;
   } else if (finDeLigne) {
     Encoder_1.setTarPWM(0);
@@ -654,9 +675,14 @@ void gererDemarrage() {
 
   //TRANSITION
   bool arret = (commande == "stop");
+  bool manuel = (commande == "man");
 
   if (arret) {
     arreterMission();
+    premiereFois = true;
+  } else if (manuel) {
+    effacerAnneau();
+    passerEnManuel();
     premiereFois = true;
   } else if (prochainEtat != DEMARRAGE) {
     etat = prochainEtat;
@@ -687,9 +713,13 @@ void gererRechercheLigne() {
   //TRANSITION
   bool ligneTrouvee = (plusSombre < SEUIL_LIGNE);
   bool arret = (commande == "stop");
+  bool manuel = (commande == "man");
 
   if (arret) {
     arreterMission();
+    premiereFois = true;
+  } else if (manuel) {
+    passerEnManuel();
     premiereFois = true;
   } else if (ligneTrouvee) {
     Encoder_1.setTarPWM(0);
@@ -734,9 +764,13 @@ void gererVirage() {
 
   //TRANSITION
   bool arret = (commande == "stop");
+  bool manuel = (commande == "man");
 
   if (arret) {
     arreterMission();
+    premiereFois = true;
+  } else if (manuel) {
+    passerEnManuel();
     premiereFois = true;
   } else if (virageTermine) {
     etat = SUIVRE_LIGNE;
@@ -763,9 +797,13 @@ void gererApprocheColis() {
   bool arrive = (distanceActuelle <= DISTANCE_COLIS + COMPENSATION_APPROCHE);
   bool delaiDepasse = (currentTime - debutApproche >= DUREE_MAX_APPROCHE);
   bool arret = (commande == "stop");
+  bool manuel = (commande == "man");
 
   if (arret) {
     arreterMission();
+    premiereFois = true;
+  } else if (manuel) {
+    passerEnManuel();
     premiereFois = true;
   } else if (arrive || delaiDepasse) {
     Encoder_1.setTarPWM(0);
@@ -848,9 +886,13 @@ void gererVerification() {
 
   //TRANSITION
   bool arret = (commande == "stop");
+  bool manuel = (commande == "man");
 
   if (arret) {
     arreterMission();
+    premiereFois = true;
+  } else if (manuel) {
+    passerEnManuel();
     premiereFois = true;
   } else if (prochainEtat != VERIFICATION) {
     if (prochainEtat == VIRAGE) typeVirage = VIRAGE_EMBRANCHEMENT;
@@ -862,10 +904,53 @@ void gererVerification() {
 void gererStationnement() {
   if (commande == "stop") {
     arreterMission();
+  } else if (commande == "man") {
+    passerEnManuel();
   }
 }
 
 void gererManuel() {
+  static bool premiereFois = true;
+  static bool arriveeArmee = false;
+  static bool arriveeEnCours = false;
+  static bool arriveeSignalee = false;
+  static unsigned long tempsDebutArrivee = 0;
+
+  //ENTRÉE
+  if (premiereFois) {
+    premiereFois = false;
+    arriveeArmee = false;
+    arriveeEnCours = false;
+    arriveeSignalee = false;
+    Serial.println("Etat : MANUEL");
+    Encoder_1.setTarPWM(0);
+    Encoder_2.setTarPWM(0);
+  }
+
+  //ACTION
+  bool tropPres = (distanceActuelle <= DISTANCE_ARRIVEE);
+
+  if (!tropPres) {
+    arriveeArmee = true;  // l'objet a d'abord été vu plus loin que 10 cm
+    arriveeEnCours = false;
+  } else if (arriveeArmee && !arriveeEnCours) {
+    arriveeEnCours = true;
+    tempsDebutArrivee = currentTime;
+  }
+
+  if (arriveeEnCours && !arriveeSignalee && (currentTime - tempsDebutArrivee >= DELAI_CONFIRMATION_OBJET)) {
+    arriveeSignalee = true;
+    envoyerTelemetrie(false, false, CHECKPOINT_F);
+    afficherProgression(CHECKPOINT_F);
+  }
+
+  //TRANSITION
+  bool arret = (commande == "stop");
+
+  if (arret) {
+    arreterMission();
+    premiereFois = true;
+  }
 }
 
 void gererTermine() {
@@ -896,6 +981,11 @@ void gererTermine() {
   } else if (commande == "go" && !is_calibrated) {
     Serial.println("Calibration requise : envoyer C");
     commande = "";
+  } else if (commande == "man") {
+    effacerAnneau();
+    etat = MANUEL;
+    commande = "";
+    premiereFois = true;
   } else if (commande == "stop") {
     commande = "";
   }
@@ -903,10 +993,32 @@ void gererTermine() {
 
 //commandes
 void commandeDeplacement(char direction) {
+  if (etat != MANUEL) return;  // W, A, S, D et T ne servent qu'en mode manuel
+
+  int vitesse = vitesseCroisiere;
+
+  if (direction == 'W') {
+    Encoder_1.setTarPWM(-vitesse);
+    Encoder_2.setTarPWM(vitesse);
+  } else if (direction == 'S') {
+    Encoder_1.setTarPWM(vitesse);
+    Encoder_2.setTarPWM(-vitesse);
+  } else if (direction == 'A') {
+    Encoder_1.setTarPWM(-vitesse);
+    Encoder_2.setTarPWM(-vitesse);
+  } else if (direction == 'D') {
+    Encoder_1.setTarPWM(vitesse);
+    Encoder_2.setTarPWM(vitesse);
+  } else if (direction == 'T') {
+    Encoder_1.setTarPWM(0);
+    Encoder_2.setTarPWM(0);
+  }
 }
 
 void commandeKlaxon() {
-  buzzer.tone(FREQUENCE_KLAXON, DUREE_KLAXON);
+  analogWrite(BUZZERPIN, RAPPORT_CYCLIQUE_KLAXON);  // le son démarre, le timer le produit tout seul
+  klaxonActif = true;
+  debutKlaxon = millis();
 }
 
 void commandeLumiereAnneau(int r, int g, int b) {
@@ -939,6 +1051,7 @@ void commandeStop() {
 }
 
 void commandeManuel() {
+  commande = "man";
 }
 
 int compterChamps(const String& ligne) {
@@ -1118,6 +1231,14 @@ void arreterMoteurs() {
   Encoder_2.setMotorPwm(0);
 }
 
+//commande MAN : le robot s'arrête et le conducteur prend le contrôle (le chronomètre continue)
+void passerEnManuel() {
+  arreterMoteurs();
+  pivotEnCours = false;
+  commande = "";
+  etat = MANUEL;
+}
+
 bool suitLaLigne() {
   return (etat == SUIVRE_LIGNE || etat == ATTENTIF);
 }
@@ -1129,6 +1250,14 @@ void arreterMission() {
   chronoActif = false;
   commande = "";
   etat = TERMINE;
+}
+
+//klaxon non bloquant : le son est coupé quand DUREE_KLAXON est écoulée (aucune attente dans loop())
+void mettreAJourKlaxon() {
+  if (klaxonActif && currentTime - debutKlaxon >= DUREE_KLAXON) {
+    analogWrite(BUZZERPIN, 0);
+    klaxonActif = false;
+  }
 }
 
 void effacerAnneau() {
