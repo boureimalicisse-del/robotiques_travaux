@@ -74,6 +74,7 @@ int nbEmbranchements = 0;  // nombre de T déjà rencontrés (le x de l'énoncé
 //variables checkpoints (A = 1, B = 2, C = 3, D = 4, E = 5, F = 6)
 const int CHECKPOINT_A = 1;
 const int CHECKPOINT_B = 2;
+const int CHECKPOINT_E = 5;
 const int CHECKPOINT_F = 6;
 
 //variables premier virage
@@ -90,6 +91,12 @@ const unsigned long DELAI_CONFIRMATION_OBJET = 300;
 //variables attentif
 const float DISTANCE_SIGNALISATION = 50.0;
 const int VITESSE_ATTENTIF = VITESSE_LIGNE;
+
+//variables stationnement
+const float DISTANCE_STATIONNEMENT = 15.0;
+const int VITESSE_STATIONNEMENT = 60;
+const unsigned long DUREE_MAX_STATIONNEMENT = 2000;
+const unsigned long DELAI_PAUSE_STATIONNEMENT = 300;
 
 //variables mode manuel
 const float DISTANCE_ARRIVEE = 10.0;
@@ -200,6 +207,12 @@ TypeVirage typeVirage = VIRAGE_PREMIER;
 enum EtapeVirage {
   PIVOT_PREMIER_VIRAGE,
   VERIFIER_LIGNE
+};
+
+enum EtapeStationnement {
+  PIVOT_STATIONNEMENT,
+  PAUSE_STATIONNEMENT,
+  AVANCE_STATIONNEMENT
 };
 
 void setup() {
@@ -901,11 +914,62 @@ void gererVerification() {
   }
 }
 
+//T sans issue : se replacer face au stationnement, avancer jusqu'à l'objet devant, déposer le colis
 void gererStationnement() {
-  if (commande == "stop") {
+  static bool premiereFois = true;
+  static EtapeStationnement etape = PIVOT_STATIONNEMENT;
+  static unsigned long debutEtape = 0;
+
+  //ENTRÉE
+  if (premiereFois) {
+    premiereFois = false;
+    etape = PIVOT_STATIONNEMENT;
+    Serial.println("Etat : STATIONNEMENT");
+  }
+
+  //ACTION
+  bool gare = false;
+
+  switch (etape) {
+    case PIVOT_STATIONNEMENT:
+      //90° de plus (360° en tout avec VERIFICATION) pour refaire face à la direction d'arrivée
+      if (pivoter(ANGLE_PREMIER_COTE)) {
+        debutEtape = currentTime;
+        etape = PAUSE_STATIONNEMENT;
+      }
+      break;
+    case PAUSE_STATIONNEMENT:
+      if (currentTime - debutEtape >= DELAI_PAUSE_STATIONNEMENT) {
+        debutEtape = currentTime;
+        Encoder_1.setTarPWM(-VITESSE_STATIONNEMENT);
+        Encoder_2.setTarPWM(VITESSE_STATIONNEMENT);
+        etape = AVANCE_STATIONNEMENT;
+      }
+      break;
+    case AVANCE_STATIONNEMENT:
+      gare = (distanceActuelle <= DISTANCE_STATIONNEMENT) || (currentTime - debutEtape >= DUREE_MAX_STATIONNEMENT);
+      break;
+  }
+
+  //TRANSITION
+  bool arret = (commande == "stop");
+  bool manuel = (commande == "man");
+
+  if (arret) {
     arreterMission();
-  } else if (commande == "man") {
+    premiereFois = true;
+  } else if (manuel) {
     passerEnManuel();
+    premiereFois = true;
+  } else if (gare) {
+    Encoder_1.setTarPWM(0);
+    Encoder_2.setTarPWM(0);
+    Serial.println("Stationné : colis déposé");
+    afficherColis(COULEUR_VERT);
+    envoyerTelemetrie(false, false, CHECKPOINT_E);
+    afficherProgression(CHECKPOINT_E);
+    etat = MANUEL;
+    premiereFois = true;
   }
 }
 
