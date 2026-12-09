@@ -36,8 +36,8 @@ const int SEUIL_BARRE = 500;
 const float CONSIGNE_LIGNE = 0.0;
 const unsigned long DELAI_FIN_LIGNE = 300;
 const unsigned long DELAI_CONFIRMATION_BARRE = 40;
-const int NB_CAPTEURS_PETIT_T = 3;        // au moins 3 capteurs sombres en même temps : barre courte (petit T) ou T abordé de travers
-const unsigned long DELAI_PETIT_T = 800;  // ms : une perte de ligne moins de 800 ms après ce motif = un T, pas une fin de ligne
+const int NB_CAPTEURS_PETIT_T = 3;        // au moins 3 capteurs sombres en même temps, barre courte , petit t ou T abordé de travers
+const unsigned long DELAI_PETIT_T = 800;  // une perte de ligne moins de 800 ms après ce motif = un T, pas une fin de ligne
 const float ANGLE_PIVOT_LIGNE = 162.0;
 const unsigned long DELAI_STABILISATION = 300;
 float integral = 0;
@@ -45,22 +45,22 @@ float lastError = 0;
 
 //variables fonction tourner
 const int VITESSE_PIVOT = 60;
-const float COMPENSATION_INERTIE = 10.0;  // valeur de départ, à régler par test
+const float COMPENSATION_INERTIE = 10.0;  
 const unsigned long DUREE_MAX_PIVOT = 5000;
 bool pivotEnCours = false;
-const float SEUIL_GYRO_IMMOBILE = 5.0;  // °/s : robot immobile, gz doit rester près de 0 (sinon gyroscope mal initialisé au démarrage)
+const float SEUIL_GYRO_IMMOBILE = 5.0; 
 
 //variables verification
 const float DISTANCE_BLOQUE = 30.0;
-const float ANGLE_PREMIER_COTE = 90.0;  // positif = droite (numéro d'étudiant pair)
+const float ANGLE_PREMIER_COTE = 90.0;  
 const unsigned long DELAI_MESURE_VERIFICATION = 400;
 
 //variables virage
 const int CHECKPOINT_C = 3;
-const float ANGLE_BALAYAGE = 45.0;  // ligne absente après un virage : la chercher en pivotant de 45° à gauche, puis de 90° à droite
+const float ANGLE_BALAYAGE = 45.0;  
 
 //variables lecture rapide distance
-const unsigned long DELAI_MAX_ECHO = 3500;  // µs, 50 cm = 2900 µs aller-retour
+const unsigned long DELAI_MAX_ECHO = 3500; 
 const float MICROSECONDES_PAR_CM = 58.0;
 const float DISTANCE_AUCUN_OBJET = 400.0;
 
@@ -71,9 +71,9 @@ const int VITESSE_RECHERCHE = 60;
 unsigned long debutChrono = 0;
 bool chronoActif = false;
 bool colisRecupere = false;
-int nbEmbranchements = 0;  // nombre de T déjà rencontrés (le x de l'énoncé)
+int nbEmbranchements = 0; 
 
-//variables checkpoints (A = 1, B = 2, C = 3, D = 4, E = 5, F = 6)
+//variables checkpoints
 const int CHECKPOINT_A = 1;
 const int CHECKPOINT_B = 2;
 const int CHECKPOINT_E = 5;
@@ -94,9 +94,9 @@ const int TAILLE_ROUE = 256;  // nombre de couleurs sur la roue (0 à 255)
 const int TIERS_ROUE = 85;    // la roue est coupée en 3 tiers
 const int PAS_COULEUR = 3;    // 85 x 3 = 255
 const int NB_DEL_SECTION = LEDNUM / 2;
-const int DEL_AVANT_DEBUT = 1;  // vérifié sur le robot : les DEL 1 à 6 sont devant (côté capteur à ultrasons)
+const int DEL_AVANT_DEBUT = 1;  
 const int DEL_ARRIERE_DEBUT = DEL_AVANT_DEBUT + NB_DEL_SECTION;
-// numéro d'étudiant 2414842 : avant-dernier chiffre pair, devant = avancement, derrière = colis
+
 const int COULEUR_ROUGE[3] = { 255, 0, 0 };
 const int COULEUR_JAUNE[3] = { 255, 180, 0 };
 const int COULEUR_VERT[3] = { 0, 255, 0 };
@@ -104,12 +104,12 @@ const int COULEUR_ORANGE[3] = { 255, 60, 0 };
 const int COULEUR_VIOLET[3] = { 50, 0, 50 };
 
 //variables premier virage
-const float ANGLE_PREMIER_VIRAGE = -90.0;  // négatif = gauche (étape 4 de l'énoncé)
+const float ANGLE_PREMIER_VIRAGE = -90.0; 
 
 //variables approche colis
 const float DISTANCE_DETECTION_BOITE = 50.0;
 const float DISTANCE_COLIS = 20.0;
-const float COMPENSATION_APPROCHE = 0.0;  // cm d'élan à compenser pour s'arrêter à 20 cm, à régler par test
+const float COMPENSATION_APPROCHE = 0.0;  
 const int VITESSE_APPROCHE = 60;
 const unsigned long DUREE_MAX_APPROCHE = 6000;
 const unsigned long DELAI_CONFIRMATION_OBJET = 300;
@@ -119,10 +119,10 @@ const float DISTANCE_SIGNALISATION = 50.0;
 const int VITESSE_ATTENTIF = VITESSE_LIGNE;
 
 //variables stationnement
-const float DISTANCE_STATIONNEMENT = 15.0;  // cm : s'arrête à 15 cm de l'objet devant (à régler sur le parcours)
+const float DISTANCE_STATIONNEMENT = 15.0; 
 const int VITESSE_STATIONNEMENT = 60;
-const unsigned long DUREE_MAX_STATIONNEMENT = 2000;   // ms : avance au plus 2 s s'il n'y a pas d'objet devant (à régler)
-const unsigned long DELAI_PAUSE_STATIONNEMENT = 300;  // ms : pause après le pivot, la distance est alors mesurée face au stationnement
+const unsigned long DUREE_MAX_STATIONNEMENT = 2000;   //avance au plus 2 s s'il n'y a pas d'objet devant--
+const unsigned long DELAI_PAUSE_STATIONNEMENT = 300;  //pause après le pivot, la distance est alors mesurée face au stationnement
 
 //variables mode manuel
 const float DISTANCE_ARRIVEE = 10.0;
@@ -145,7 +145,7 @@ int vitesseCroisiere = VITESSE_LIGNE;
 
 //buzzer
 #define BUZZERPIN 45
-const int RAPPORT_CYCLIQUE_KLAXON = 127;  // PWM à 50 % : le timer du microcontrôleur produit le son (environ 490 Hz) sans bloquer
+const int RAPPORT_CYCLIQUE_KLAXON = 127;  
 const unsigned long DUREE_KLAXON = 200;
 bool klaxonActif = false;
 unsigned long debutKlaxon = 0;
@@ -334,7 +334,7 @@ void gererAttente() {
     commande = "";
     premiereFois = true;
   } else if (commande == "cal") {
-    commande = "";  // calibration refusée : le message est affiché par gyroscopeImmobile()
+    commande = ""; 
   } else if (commande == "go" && is_calibrated) {
     initialiserMission();
     etat = DEMARRAGE;
@@ -348,7 +348,7 @@ void gererAttente() {
     commande = "";
     premiereFois = true;
   } else if (commande == "stop") {
-    commande = "";  // pas de mission à arrêter
+    commande = "";  
   }
 }
 
@@ -506,7 +506,7 @@ void gererDemiTour() {
     premiereFois = true;
   }
 }
-//suivre la ligne (sert aussi à l'état ATTENTIF, voir gererAttentif)
+//suivre la ligne 
 void gererSuivreLigne() {
   static bool premiereFois = true;
   static bool finDetectable = false;  ///empêche le robot de déclarer une fin de ligne tant qu’il n’a pas d’abord retrouvé la ligne
@@ -550,7 +550,7 @@ void gererSuivreLigne() {
   bool ligneVisible = (plusSombre < SEUIL_LIGNE);
   bool barreDetectee = (plusClair < SEUIL_BARRE);
 
-  //motif large (3 capteurs sombres ou plus) : on retient le moment, une perte de ligne juste après sera un T
+  //3 capteurs sombres ou plus
   if (nbSombres >= NB_CAPTEURS_PETIT_T) {
     motifLargeVu = true;
     tempsMotifLarge = currentTime;
@@ -573,7 +573,7 @@ void gererSuivreLigne() {
     tempsDisparition = currentTime;
   }
 
-  //objet devant : la boîte (avant d'avoir le colis) ou la signalisation d'un T (après)
+  //objet devant 
   float distanceObjet = colisRecupere ? DISTANCE_SIGNALISATION : DISTANCE_DETECTION_BOITE;
   bool objetProche = (distanceActuelle <= distanceObjet);
 
@@ -609,7 +609,7 @@ void gererSuivreLigne() {
   } else if (finDeLigne) {
     Encoder_1.setTarPWM(0);
     Encoder_2.setTarPWM(0);
-    //après le colis seulement : barre trop courte pour couvrir les 5 capteurs, puis plus de ligne = petit T
+    //après le colis seulement, barre trop courte pour couvrir les 5 capteurs, puis plus de ligne = petit T
     bool petitT = colisRecupere && motifLargeVu && (currentTime - tempsMotifLarge <= DELAI_PETIT_T);
     if (barreConfirmee) {
       Serial.println("Fin de ligne : barre");
@@ -629,7 +629,7 @@ void gererSuivreLigne() {
     etat = APPROCHE_COLIS;
     premiereFois = true;
   } else if (objetSignale && colisRecupere) {
-    etat = ATTENTIF;  // premiereFois reste à false : on continue le suivi de ligne sans le réinitialiser
+    etat = ATTENTIF; 
   }
 }
 
@@ -778,7 +778,7 @@ void gererVirage() {
       nbEmbranchements++;
       envoyerTelemetrie(false, false, cp);
       afficherProgression(cp);
-      etape = VERIFIER_LIGNE;  // VERIFICATION a déjà tourné le robot vers le côté libre
+      etape = VERIFIER_LIGNE;  
     } else {
       etape = PIVOT_PREMIER_VIRAGE;
     }
@@ -795,7 +795,7 @@ void gererVirage() {
   bool ligneVisible = (plusSombre < SEUIL_LIGNE);
   bool virageTermine = false;
 
-  //après le pivot, la ligne peut être juste à côté des capteurs (élan du robot) : on la cherche au lieu de partir tout droit
+  //après le pivot, la ligne peut être juste à côté des capteurs, on la cherche au lieu de partir tout droit
   switch (etape) {
     case PIVOT_PREMIER_VIRAGE:
       if (pivoter(ANGLE_PREMIER_VIRAGE)) etape = VERIFIER_LIGNE;
@@ -836,7 +836,7 @@ void gererVirage() {
     passerEnManuel();
     premiereFois = true;
   } else if (virageTermine) {
-    if (pivotEnCours) {  // ligne trouvée pendant un pivot de recherche : on arrête ce pivot
+    if (pivotEnCours) {  // ligne trouvée pendant un pivot de recherche, on arrête ce pivot
       arreterMoteurs();
       pivotEnCours = false;
       Serial.println("Virage : ligne retrouvée");
@@ -895,7 +895,7 @@ void gererAttentif() {
     Serial.println("Etat : ATTENTIF");
   }
 
-  //ACTION et TRANSITION : même suivi de ligne que SUIVRE_LIGNE, mais à vitesse réduite (voir gererSuivreLigne)
+  //ACTION et TRANSITION : même suivi de ligne que SUIVRE_LIGNE, mais à vitesse réduite
   gererSuivreLigne();
 
   if (etat != ATTENTIF) premiereFois = true;
@@ -969,7 +969,7 @@ void gererVerification() {
   }
 }
 
-//T sans issue : se replacer face au stationnement, avancer entre les deux lignes jusqu'à l'objet devant, déposer le colis
+//T sans issue, se replacer face au stationnement, avancer entre les deux lignes jusqu'à l'objet devant, déposer le colis
 void gererStationnement() {
   static bool premiereFois = true;
   static EtapeStationnement etape = PIVOT_STATIONNEMENT;
@@ -987,7 +987,6 @@ void gererStationnement() {
 
   switch (etape) {
     case PIVOT_STATIONNEMENT:
-      //VERIFICATION a tourné de 90° puis de 180° du même côté : 90° de plus (360° en tout) pour refaire face à la direction d'arrivée
       if (pivoter(ANGLE_PREMIER_COTE)) {
         debutEtape = currentTime;
         etape = PAUSE_STATIONNEMENT;
@@ -1093,7 +1092,7 @@ void gererTermine() {
     commande = "";
     premiereFois = true;
   } else if (commande == "cal") {
-    commande = "";  // calibration refusée : le message est affiché par gyroscopeImmobile()
+    commande = "";  
   } else if (commande == "go" && is_calibrated) {
     initialiserMission();
     etat = DEMARRAGE;
@@ -1114,7 +1113,7 @@ void gererTermine() {
 
 //commandes
 void commandeDeplacement(char direction) {
-  if (etat != MANUEL) return;  // W, A, S, D et T ne servent qu'en mode manuel
+  if (etat != MANUEL) return;  // juste en mode manuel
 
   int vitesse = vitesseCroisiere;
 
@@ -1137,7 +1136,7 @@ void commandeDeplacement(char direction) {
 }
 
 void commandeKlaxon() {
-  analogWrite(BUZZERPIN, RAPPORT_CYCLIQUE_KLAXON);  // le son démarre, le timer le produit tout seul
+  analogWrite(BUZZERPIN, RAPPORT_CYCLIQUE_KLAXON);  
   klaxonActif = true;
   debutKlaxon = millis();
 }
@@ -1281,7 +1280,6 @@ void lireDistance() {
 float mesurerDistanceRapide() {
   int broche = capteurDistance.pin2();
 
-  //impulsion de déclenchement de 10 µs exigée par le capteur (12 µs en tout, comme dans la bibliothèque Makeblock)
   pinMode(broche, OUTPUT);
   digitalWrite(broche, LOW);
   delayMicroseconds(2);
@@ -1356,7 +1354,7 @@ void arreterMoteurs() {
   Encoder_2.setMotorPwm(0);
 }
 
-//commande STOP : arrête les moteurs et le chronomètre, la mission est terminée
+//commande STOP, arrête les moteurs et le chronomètre
 void arreterMission() {
   arreterMoteurs();
   pivotEnCours = false;
@@ -1365,7 +1363,7 @@ void arreterMission() {
   etat = TERMINE;
 }
 
-//commande MAN : le robot s'arrête et le conducteur prend le contrôle (le chronomètre continue)
+//commande MAN, le robot s'arrête 
 void passerEnManuel() {
   arreterMoteurs();
   pivotEnCours = false;
@@ -1377,7 +1375,7 @@ bool suitLaLigne() {
   return (etat == SUIVRE_LIGNE || etat == ATTENTIF);
 }
 
-//klaxon non bloquant : le son est coupé quand DUREE_KLAXON est écoulée (aucune attente dans loop())
+//klaxon non bloquant
 void mettreAJourKlaxon() {
   if (klaxonActif && currentTime - debutKlaxon >= DUREE_KLAXON) {
     analogWrite(BUZZERPIN, 0);
@@ -1400,12 +1398,11 @@ void colorerAnneau(const int couleur[3]) {
   commandeLumiereAnneau(couleur[0], couleur[1], couleur[2]);
 }
 
-//numéro de la DEL (1 à LEDNUM) : k-ième DEL d'un secteur qui commence à la DEL debut
 int indexDel(int debut, int k) {
   return ((debut - 1 + k) % LEDNUM) + 1;
 }
 
-//secteur avant : une DEL violette de plus à chaque checkpoint (cp DEL allumées)
+//secteur avant, une DEL violette de plus à chaque checkpoint
 void afficherProgression(int cp) {
   int nbAllumees = constrain(cp, 0, NB_DEL_SECTION);
 
@@ -1420,7 +1417,7 @@ void afficherProgression(int cp) {
   led.show();
 }
 
-//secteur arrière : état du colis (orange = récupéré, vert = déposé)
+//secteur arrière, état du colis (orange = récupéré, vert = déposé)
 void afficherColis(const int couleur[3]) {
   for (int k = 0; k < NB_DEL_SECTION; k++) {
     led.setColor(indexDel(DEL_ARRIERE_DEBUT, k), couleur[0], couleur[1], couleur[2]);
@@ -1428,7 +1425,7 @@ void afficherColis(const int couleur[3]) {
   led.show();
 }
 
-//animation arc-en-ciel sur tout l'anneau, sans attente (une image toutes les DELAI_ANIMATION ms)
+//animation arc-en-ciel 
 void animerArcEnCiel() {
   static unsigned long dernierAffichage = 0;
   static int decalage = 0;
